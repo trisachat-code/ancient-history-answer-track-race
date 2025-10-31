@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Ancient History Answer Track Race Live!</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/framer-motion@10.18.0/dist/framer-motion.umd.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>*{-webkit-tap-highlight-color:transparent}</style>
+</head>
+<body class="bg-slate-50">
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useMemo, useEffect } = React;
+    const { motion } = window["framer-motion"];
+    const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+    const id = () => Math.random().toString(36).slice(2, 9);
+    const COLORS = ["#F56600","#522D80","#FFFFFF","#F56600","#522D80","#FFFFFF"];
+
+    function useTimer(initialSeconds = 30, onEnd = () => {}) {
+      const [seconds, setSeconds] = useState(initialSeconds);
+      const [isActive, setIsActive] = useState(false);
+      useEffect(() => {
+        let interval = null;
+        if (isActive && seconds > 0) { interval = setInterval(()=>setSeconds(s=>s-1),1000); }
+        else if (seconds === 0) { onEnd(); setIsActive(false); }
+        return () => interval && clearInterval(interval);
+      }, [isActive, seconds, onEnd]);
+      const reset = (n = initialSeconds) => { setSeconds(n); setIsActive(false); };
+      return { seconds, isActive, setIsActive, reset };
+    }
+
+    function App() {
+      const [players, setPlayers] = useState([
+        { id: id(), name: "Player 1", color: COLORS[0], score: 0 },
+        { id: id(), name: "Player 2", color: COLORS[1], score: 0 },
+      ]);
+      const [target, setTarget] = useState(10);
+      const [question, setQuestion] = useState("");
+      const [buzzedPlayerId, setBuzzedPlayerId] = useState(null);
+      const timer = useTimer(30, () => setBuzzedPlayerId(null));
+      const [round, setRound] = useState(1);
+      const [finishers, setFinishers] = useState([]);
+      const winner = useMemo(()=>players.find(p=>p.score>=target)||null,[players,target]);
+      const buzzedPlayer = buzzedPlayerId ? (players.find(p=>p.id===buzzedPlayerId)||null) : null;
+
+      const addPlayer = () => setPlayers(prev => [...prev, { id:id(), name:\`Player \${prev.length+1}\`, color: COLORS[prev.length % COLORS.length], score:0 }]);
+      const removePlayer = (pid) => { setPlayers(prev=>prev.filter(p=>p.id!==pid)); setFinishers(prev=>prev.filter(x=>x!==pid)); if (buzzedPlayerId===pid) setBuzzedPlayerId(null); };
+      const renamePlayer = (pid, name) => setPlayers(prev=>prev.map(p=>p.id===pid?{...p,name}:p));
+      const markCorrect = (pid) => { setPlayers(prev=>prev.map(p=>p.id===pid?{...p,score:p.score+1}:p)); if (buzzedPlayerId===pid){ setBuzzedPlayerId(null); timer.setIsActive(false); } };
+      const undo = (pid) => setPlayers(prev=>prev.map(p=>p.id===pid?{...p,score:Math.max(0,p.score-1)}:p));
+      const resetScores = () => { setPlayers(prev=>prev.map(p=>({...p,score:0}))); setFinishers([]); setRound(1); setQuestion(""); setBuzzedPlayerId(null); timer.reset(); };
+      const nextQuestion = () => { setRound(r=>r+1); setQuestion(""); setBuzzedPlayerId(null); timer.reset(); };
+      useEffect(()=>{ players.forEach(p=>{ if(p.score>=target && !finishers.includes(p.id)) setFinishers(prev=>[...prev,p.id]); }); },[players,target,finishers]);
+
+      return (
+        <div className="min-h-screen w-full text-slate-800">
+          <div className="mx-auto max-w-6xl px-4 py-6">
+            <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">🏛️ Ancient History Answer Track Race Live!</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={nextQuestion} className="inline-flex items-center gap-2 rounded-2xl px-4 py-2 shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white">▶ Next Question</button>
+                <button onClick={resetScores} className="inline-flex items-center gap-2 rounded-2xl px-4 py-2 shadow-sm bg-slate-200 hover:bg-slate-300">↺ Reset Game</button>
+              </div>
+            </header>
+
+            <section className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div className="rounded-3xl bg-white p-4 shadow">
+                <div className="flex items-center gap-2 mb-2 font-semibold">⚙️ Game Settings</div>
+                <label className="text-sm block mb-1">Correct answers to win</label>
+                <input type="number" min="1" value={target} onChange={(e)=>setTarget(clamp(parseInt(e.target.value||"1"),1,500))} className="w-full rounded-xl border px-3 py-2" />
+                <p className="mt-2 text-xs text-slate-500">Distance is proportional to # correct. First to reach the finish ({target}) wins.</p>
+              </div>
+
+              <div className="rounded-3xl bg-white p-4 shadow sm:col-span-2">
+                <div className="flex items-center gap-2 mb-2 font-semibold">👥 Players</div>
+                <div className="flex flex-wrap gap-2">
+                  {players.map((p) => (
+                    <div key={p.id} className="flex items-center gap-2 rounded-2xl border px-2 py-1">
+                      <span className="inline-block h-3 w-3 rounded-full" style={{ background: p.color }} />
+                      <input value={p.name} onChange={(e)=>renamePlayer(p.id,e.target.value)} className="w-28 sm:w-40 border-none focus:outline-none" />
+                      <button onClick={()=>removePlayer(p.id)} className="text-slate-400 hover:text-red-500">✖</button>
+                    </div>
+                  ))}
+                  <button onClick={addPlayer} className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 text-white px-3 py-1.5">➕ Add Player</button>
+                </div>
+              </div>
+            </section>
+
+            <section className="mt-4 rounded-3xl bg-white p-4 shadow">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="font-semibold">Round {round}</div>
+                <div className="flex items-center gap-3">
+                  {buzzedPlayer ? (<div className="text-sm font-semibold text-purple-700">💡 Buzzed: {buzzedPlayer.name}</div>) : null}
+                  <button onClick={()=>{ setBuzzedPlayerId(null); timer.reset(); timer.setIsActive(true); }} className="inline-flex items-center gap-2 rounded-xl px-3 py-1 bg-purple-700 text-white hover:bg-purple-800">🟣 Start Timer</button>
+                  <button onClick={()=>{ setBuzzedPlayerId(null); timer.setIsActive(false); }} className="inline-flex items-center gap-2 rounded-xl px-3 py-1 bg-slate-200 hover:bg-slate-300">Clear Buzz</button>
+                  <div className="text-sm text-slate-700 w-12 text-right">{timer.seconds}s</div>
+                </div>
+              </div>
+              <textarea value={question} onChange={(e)=>setQuestion(e.target.value)} placeholder="Paste or type today’s question prompt here (optional)." className="mt-2 w-full rounded-2xl border px-3 py-2 min-h-[72px]" />
+            </section>
+
+            <section className="mt-4 rounded-3xl bg-gradient-to-b from-slate-100 to-slate-200 p-4 shadow">
+              <div className="relative overflow-x-auto">
+                <div className="min-w-[900px]">
+                  <div className="relative" style={{ height: players.length * 72 + 40 }}>
+                    <div className="absolute top-0 bottom-0 w-1 border-dashed border-slate-400" style={{ left: "100%", transform: "translateX(-8px)" }} />
+                    {players.map((p, i) => {
+                      const progress = clamp(p.score / target, 0, 1);
+                      const x = progress * 700;
+                      const isBuzzed = buzzedPlayerId === p.id;
+                      return (
+                        <div key={p.id} className="flex items-center gap-3 mb-2" style={{ position: "absolute", top: 20 + i * 72, left: 0, right: 0 }}>
+                          <div className="w-44 shrink-0 text-sm">
+                            <div className="font-semibold" style={{ color: p.color }}>{p.name}</div>
+                            <div className="text-xs text-slate-500">Score: {p.score}/{target}</div>
+                          </div>
+                          <div className={`relative grow mr-4 ${isBuzzed ? 'ring-2 ring-purple-500 rounded-xl' : ''}`}>
+                            <div className="h-12 rounded-xl bg-white shadow-inner border overflow-hidden">
+                              <div className="h-full w-full bg-[repeating-linear-gradient(90deg,transparent,transparent,24px,#f1f5f9_24px,#f1f5f9_26px)]" />
+                            </div>
+                            <div className="absolute top-0 bottom-0" style={{ left: 700 }}><span className="text-slate-500">🏁</span></div>
+                            <motion.div className="absolute -top-1" animate={{ x }} transition={{ type: 'spring', stiffness: 100, damping: 15 }}>
+                              <div className="flex items-center gap-2">
+                                <div className="h-10 w-10 rounded-full flex items-center justify-center shadow" style={{ background: p.color }}>
+                                  <span className="text-white font-bold">{i + 1}</span>
+                                </div>
+                              </div>
+                            </motion.div>
+                          </div>
+                          <div className="flex gap-2">
+                            <button onClick={()=>{ setBuzzedPlayerId(p.id); timer.reset(); timer.setIsActive(true); }} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 bg-purple-700 text-white hover:bg-purple-800">Buzz</button>
+                            <button onClick={()=>markCorrect(p.id)} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 bg-emerald-600 text-white hover:bg-emerald-700" disabled={!!winner}>✓ Correct</button>
+                            <button onClick={()=>undo(p.id)} className="inline-flex items-center gap-2 rounded-2xl px-3 py-2 bg-slate-200 hover:bg-slate-300">↶ Undo</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {finishers.length > 0 && (
+                <div className="mt-6 rounded-2xl bg-white p-4 shadow">
+                  <div className="font-semibold mb-2 flex items-center gap-2">🏆 Finish Order</div>
+                  <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {finishers.map((pid, idx) => {
+                      const p = players.find((x) => x.id === pid);
+                      if (!p) return null;
+                      return (
+                        <li key={pid} className="rounded-xl border p-3 flex items-center justify-between">
+                          <div className="flex items-center gap-3">
+                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full font-bold text-white" style={{ background: p.color }}>{idx + 1}</span>
+                            <div>
+                              <div className="font-semibold">{p.name}</div>
+                              <div className="text-xs text-slate-500">{p.score} correct</div>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
+            </section>
+
+            <section className="mt-6 text-sm text-slate-600">
+              <details className="rounded-2xl bg-white p-4 shadow">
+                <summary className="cursor-pointer font-semibold">Quick Start (share your screen for virtual play)</summary>
+                <ol className="list-decimal ml-5 mt-2 space-y-1">
+                  <li>Enter player names (teams or individuals). Set the target (# of correct answers to win).</li>
+                  <li>Paste today’s question into the box (optional). Ask it aloud or post it in chat.</li>
+                  <li>Students buzz using the purple <strong>Buzz</strong> button in their lane. Only the first buzz is honored visually; you retain manual override.</li>
+                  <li>When a player answers correctly, click <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white">✓ Correct</span> next to their lane.</li>
+                  <li>Use <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200">↶ Undo</span> for mistakes. Click <em>Next Question</em> to advance the round.</li>
+                  <li>First to reach the finish line wins. Use <em>Reset Game</em> to start a new race.</li>
+                </ol>
+                <p className="mt-2">Tip: Make distance worth more for harder questions (e.g., +2 for challenge problems) by clicking <em>Correct</em> twice.</p>
+              </details>
+            </section>
+
+            <footer className="mt-6 pb-10 text-center text-xs text-slate-400">
+              Made for classroom/virtual play • No sign-in or accounts • Keyboard accessible
+            </footer>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
